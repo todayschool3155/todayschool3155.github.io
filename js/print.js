@@ -1,7 +1,7 @@
 // A4 인쇄: 업무일지(일자·선생님별 1장, 세로), 시간표(주간 가로 / 요일별·선생님별 세로)
-import { state, slots, slotById, teacherById, studentById, cellOf, itemLabel, isStudentItem, logRows, versionFor, academyName, DAYS, dayOfDate } from './store.js?v=202611250012';
-import { esc, fmtDate, fmtDateTime, DAY_NAMES } from './util.js?v=202611250012';
-import { lineChart, num } from './chart.js?v=202611250012';
+import { state, slots, slotById, teacherById, studentById, cellOf, itemLabel, isStudentItem, logRows, versionFor, academyName, DAYS, dayOfDate } from './store.js?v=202612092037';
+import { esc, fmtDate, fmtDateTime, DAY_NAMES } from './util.js?v=202612092037';
+import { lineChart, num } from './chart.js?v=202612092037';
 
 function run(html, orientation) {
   const rootEl = document.getElementById('print-root');
@@ -138,7 +138,8 @@ function cellHtml(v, d, s, tid) {
 const slotTh = (s) => `<th class="pp-slot">${esc(s.label)}${s.time ? `<small>${esc(s.time)}</small>` : ''}</th>`;
 const tth = (t, text) => `<th style="background:#fff;border-bottom:1.2mm solid ${esc(t.color)}">${esc(text)}</th>`;
 
-export function printTimetable(v, mode, tids, { dup = null, draft = false } = {}) {
+export function printTimetable(v, mode, tids, { dup = null, draft = false, slotList = null } = {}) {
+  const SL = slotList || slots();
   const ts = tids.map(teacherById).filter(Boolean);
   dupKeys = dup?.keys || null;
   // 겹침 목록: 그 페이지에 해당하는 것만 (주간=전체, 요일별=그 요일, 선생님별=그 선생님이 낀 것)
@@ -155,18 +156,18 @@ export function printTimetable(v, mode, tids, { dup = null, draft = false } = {}
       <table class="pp-tt pp-tt-week"><thead>
         <tr><th rowspan="2">교시</th>${DAYS.map((d) => `<th colspan="${ts.length}" class="pp-day">${DAY_NAMES[d]}</th>`).join('')}</tr>
         <tr>${DAYS.map(() => ts.map((t) => tth(t, t.name.replace(/쌤$/, ''))).join('')).join('')}</tr>
-      </thead><tbody>${slots().map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => ts.map((t) => cellHtml(v, d, s.id, t.id)).join('')).join('')}</tr>`).join('')}</tbody></table>
+      </thead><tbody>${SL.map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => ts.map((t) => cellHtml(v, d, s.id, t.id)).join('')).join('')}</tr>`).join('')}</tbody></table>
       ${v.memo ? `<p class="pre pp-memo">${esc(v.memo)}</p>` : ''}${stamp()}</div></section>`;
     return run(html, 'landscape');
   }
   if (mode === 'days') {
     html = DAYS.map((d) => `<section class="page tt-fit"><div>${title(DAY_NAMES[d] + '요일', (x) => x.d === d)}
       <table class="pp-tt"><thead><tr><th>교시</th>${ts.map((t) => tth(t, t.name)).join('')}</tr></thead>
-      <tbody>${slots().map((s) => `<tr>${slotTh(s)}${ts.map((t) => cellHtml(v, d, s.id, t.id)).join('')}</tr>`).join('')}</tbody></table>${stamp()}</div></section>`).join('');
+      <tbody>${SL.map((s) => `<tr>${slotTh(s)}${ts.map((t) => cellHtml(v, d, s.id, t.id)).join('')}</tr>`).join('')}</tbody></table>${stamp()}</div></section>`).join('');
   } else {
     html = ts.map((t) => `<section class="page tt-fit"><div>${title(t.name, (x) => x.tids.includes(t.id))}
       <table class="pp-tt"><thead><tr><th>교시</th>${DAYS.map((d) => tth(t, DAY_NAMES[d])).join('')}</tr></thead>
-      <tbody>${slots().map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => cellHtml(v, d, s.id, t.id)).join('')}</tr>`).join('')}</tbody></table>${stamp()}</div></section>`).join('');
+      <tbody>${SL.map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => cellHtml(v, d, s.id, t.id)).join('')}</tr>`).join('')}</tbody></table>${stamp()}</div></section>`).join('');
   }
   run(html, 'portrait');
 }

@@ -1,13 +1,13 @@
 // 시간표: 보기(요일별/선생님별/주간) + 편집(관리자: 전체 / 선생님: 본인 칸만) + 예비 시간표(관리자 전용 초안 → 확정)
-import { api } from '../api.js?v=202611250012';
+import { api } from '../api.js?v=202612092037';
 import {
   state, reload, isAdmin, slots, slotById, teacherById, studentById, activeStudents, gridTeachers,
   versionFor, nextVersionAfter, cellOf, setCell, itemLabel, isStudentItem, placementsOf, placementText, DAYS,
-} from '../store.js?v=202611250012';
-import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202611250012';
-import { printTimetable } from '../print.js?v=202611250012';
-import { exportTimetableXlsx } from '../excel.js?v=202611250012';
-import { studentLink } from '../studentcard.js?v=202611250012';
+} from '../store.js?v=202612092037';
+import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202612092037';
+import { printTimetable } from '../print.js?v=202612092037';
+import { exportTimetableXlsx } from '../excel.js?v=202612092037';
+import { studentLink } from '../studentcard.js?v=202612092037';
 
 const pref = (k, d) => { try { return localStorage.getItem('tt_' + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem('tt_' + k, v); } catch {} };
@@ -15,6 +15,13 @@ const setPref = (k, v) => { try { localStorage.setItem('tt_' + k, v); } catch {}
 let root, versionId, mode, day, teacherSel, search = '', editing = false, work = null, changes = [];
 // 예비 시간표: 관리자만 보는 초안 (서버 timetable_drafts). draftMode 이면 화면의 "버전" 자리에 초안이 들어감
 let draftMode = false, drafts = [], draftId = null;
+// 교시(시간): 편집 중이면 workSlots, 예비 시간표면 그 예비 시간표 전용 시간(settings.draft_slots[id]), 아니면 학원 공통 교시
+let workSlots = null;
+const draftSlots = (id) => state.settings.draft_slots?.[id] || null;
+const baseSlots = () => (draftMode && draftSlots(draftId)) || slots();
+const curSlots = () => (editing && workSlots) || baseSlots();
+const curSlotById = (id) => curSlots().find((s) => s.id === id);
+const slotsChanged = () => !!workSlots && JSON.stringify(workSlots) !== JSON.stringify(baseSlots());
 
 export async function render(el) {
   root = el;
@@ -24,7 +31,7 @@ export async function render(el) {
   day = DAYS.includes(wd) ? wd : 1;
   mode = pref('mode', matchMedia('(max-width: 900px)').matches ? 'day' : 'week');
   teacherSel = Number(pref('teacher', state.user.teacher_id || state.teachers[0]?.id || 0));
-  editing = false; work = null; changes = []; draftMode = false;
+  editing = false; work = null; workSlots = null; changes = []; draftMode = false;
   draw();
 }
 
@@ -143,7 +150,7 @@ let dupSet = null;
 function draftChecks(g) {
   const base = baseGrid();
   const inDraft = new Set(), inBase = new Set(), dups = [], dupKeys = new Set();
-  for (const d of DAYS) for (const s of slots()) {
+  for (const d of DAYS) for (const s of curSlots()) {
     const seen = new Map();
     for (const [tid, c] of Object.entries(g[d]?.[s.id] || {})) {
       for (const it of c.items || []) {
@@ -180,7 +187,7 @@ function cellHtml(d, slotId, t, dayStart = false) {
   const ed = editing && canEdit(t.id);
   const diff = draftMode && cellKey(c) !== cellKey(cellOf(baseGrid(), d, slotId, t.id));
   return `<td class="cell ${ed ? 'editable' : ''} ${editing && !ed ? 'locked' : ''} ${mine ? 'mine' : ''} ${dayStart ? 'day-start' : ''} ${diff ? 'cell-diff' : ''}" style="--tc:${esc(t.color)}"
-      data-cell="${d}|${slotId}|${t.id}" ${ed ? 'tabindex="0"' : ''}>
+      data-cell="${d}|${slotId}|${t.id}" ${ed ? 'tabindex="0"' : ''} ${ed && c.items.length ? 'draggable="true" title="칸을 끌어 다른 칸으로 옮기기 (Ctrl: 복사)"' : ''}>
     ${c.note ? `<div class="cell-note">${esc(c.note)}</div>` : ''}
     <div class="chips">${c.items.map((it, i) => chip(it, ctx(i))).join('')}</div>
     ${ed ? `<span class="cell-count">${c.items.length || '+'}</span>` : ''}
@@ -202,7 +209,8 @@ function draftInfoHtml(v) {
 }
 
 function slotTh(s) {
-  return `<th class="slot-th"><b>${esc(s.label)}</b>${s.time ? `<small>${esc(s.time)}</small>` : ''}</th>`;
+  const ed = editing && isAdmin();
+  return `<th class="slot-th ${ed ? 'slot-edit' : ''}" ${ed ? `data-slot="${esc(s.id)}" tabindex="0" title="눌러서 시간 수정"` : ''}><b>${esc(s.label)}</b>${s.time ? `<small>${esc(s.time)}</small>` : ''}${ed ? '<span class="slot-pen">✎ 시간</span>' : ''}</th>`;
 }
 
 function gridHtml() {
@@ -210,19 +218,19 @@ function gridHtml() {
   if (mode === 'day') {
     return `<table class="tt tt-day"><thead><tr><th class="slot-th">교시</th>${ts.map((t) =>
       `<th class="t-th" style="--tc:${esc(t.color)}">${esc(t.name)}<small>${esc(t.subject)}</small></th>`).join('')}</tr></thead>
-      <tbody>${slots().map((s) => `<tr>${slotTh(s)}${ts.map((t) => cellHtml(day, s.id, t)).join('')}</tr>`).join('')}</tbody></table>`;
+      <tbody>${curSlots().map((s) => `<tr>${slotTh(s)}${ts.map((t) => cellHtml(day, s.id, t)).join('')}</tr>`).join('')}</tbody></table>`;
   }
   if (mode === 'teacher') {
     const t = teacherById(teacherSel) || ts[0];
     if (!t) return '<div class="empty">선생님이 없습니다.</div>';
     return `<table class="tt tt-teacher"><thead><tr><th class="slot-th">교시</th>${DAYS.map((d) =>
       `<th class="t-th" style="--tc:${esc(t.color)}">${DAY_NAMES[d]}</th>`).join('')}</tr></thead>
-      <tbody>${slots().map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => cellHtml(d, s.id, t)).join('')}</tr>`).join('')}</tbody></table>`;
+      <tbody>${curSlots().map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => cellHtml(d, s.id, t)).join('')}</tr>`).join('')}</tbody></table>`;
   }
   return `<table class="tt tt-week"><thead>
       <tr><th class="slot-th" rowspan="2">교시</th>${DAYS.map((d) => `<th class="day-th" colspan="${ts.length}">${DAY_NAMES[d]}</th>`).join('')}</tr>
       <tr>${DAYS.map(() => ts.map((t, i) => `<th class="t-th ${i === 0 ? 'day-start' : ''}" style="--tc:${esc(t.color)}">${esc(t.name.replace(/쌤$/, ''))}</th>`).join('')).join('')}</tr>
-    </thead><tbody>${slots().map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => ts.map((t, i) => cellHtml(d, s.id, t, i === 0)).join('')).join('')}</tr>`).join('')}</tbody></table>`;
+    </thead><tbody>${curSlots().map((s) => `<tr>${slotTh(s)}${DAYS.map((d) => ts.map((t, i) => cellHtml(d, s.id, t, i === 0)).join('')).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
 function showFound() {
@@ -273,6 +281,8 @@ function bind() {
 
   const wrap = root.querySelector('.grid-wrap');
   wrap.addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-slot]');
+    if (th) return editSlot(th.dataset.slot);
     const td = e.target.closest('td[data-cell]');
     if (td && canEdit(td.dataset.cell.split('|')[2])) editCell(...td.dataset.cell.split('|'));
   });
@@ -283,7 +293,14 @@ function bind() {
   // 드래그 앤 드롭 (PC)
   wrap.addEventListener('dragstart', (e) => {
     const c = e.target.closest('[data-drag]');
-    if (!c) return;
+    if (!c) {
+      const cell = e.target.closest?.('td[data-cell][draggable="true"]');
+      if (!cell) return;
+      e.dataTransfer.setData('text/plain', 'cell|' + cell.dataset.cell);
+      e.dataTransfer.effectAllowed = 'copyMove';
+      cell.classList.add('dragging');
+      return;
+    }
     e.dataTransfer.setData('text/plain', c.dataset.drag);
     e.dataTransfer.effectAllowed = 'copyMove';
     c.classList.add('dragging');
@@ -303,7 +320,9 @@ function bind() {
     if (!td) return;
     e.preventDefault();
     td.classList.remove('drop-over');
-    const [d0, s0, t0, i0] = e.dataTransfer.getData('text/plain').split('|');
+    const payload = e.dataTransfer.getData('text/plain');
+    if (payload.startsWith('cell|')) return dropCell(payload.slice(5).split('|'), td.dataset.cell.split('|'), e.ctrlKey || e.altKey);
+    const [d0, s0, t0, i0] = payload.split('|');
     const [d1, s1, t1] = td.dataset.cell.split('|');
     if (d0 === d1 && s0 === s1 && t0 === t1) return;
     if (!canEdit(t0) || !canEdit(t1)) return toast('본인 담당 칸만 수정할 수 있습니다.', 'warn');
@@ -320,7 +339,51 @@ function bind() {
   });
 }
 
-const place = (d, s, t) => `${DAY_NAMES[d]} ${slotById(s)?.label || s} ${teacherById(t)?.name || ''}`;
+// 칸 전체(학생·메모 항목)를 다른 칸으로 — 확인 후 적용
+async function dropCell([d0, s0, t0], [d1, s1, t1], copy) {
+  if (d0 === d1 && s0 === s1 && t0 === t1) return;
+  if (!canEdit(t0) || !canEdit(t1)) return toast('본인 담당 칸만 수정할 수 있습니다.', 'warn');
+  const src = cellOf(work.grid, d0, s0, t0);
+  if (!src.items.length) return;
+  const to = cellOf(work.grid, d1, s1, t1);
+  const ok = await confirmBox(`${place(d0, s0, t0)} 칸의 ${src.items.length}개(학생·메모)를\n${place(d1, s1, t1)} 칸으로 ${copy ? '복사' : '옮길'}까요?`
+    + (to.items.length ? `\n(그 칸에 이미 ${to.items.length}개가 있어 뒤에 덧붙입니다)` : ''), { ok: copy ? '복사' : '옮기기' });
+  if (!ok) return;
+  moveCell([d0, s0, t0], [d1, s1, t1], src, copy);
+  redrawGrid();
+}
+
+function moveCell([d0, s0, t0], [d1, s1, t1], src, copy = false) {
+  const to = cellOf(work.grid, d1, s1, t1);
+  const items = [...to.items];
+  let n = 0;
+  for (const it of src.items) if (!items.includes(it)) { items.push(it); n++; }
+  setCell(work.grid, d1, s1, t1, { ...to, note: to.note || src.note || '', items });
+  if (!copy) setCell(work.grid, d0, s0, t0, { ...src, items: [] });
+  changes.push(`${place(d0, s0, t0)} → ${place(d1, s1, t1)}: ${n}개 ${copy ? '복사' : '이동'}`);
+}
+
+// 교시 이름·시작/종료 시간 수정 (예비 시간표: 그 예비 시간표에만 / 현재 시간표: 저장할 때 학원 교시 설정에 반영)
+async function editSlot(id) {
+  const s = workSlots.find((x) => x.id === id);
+  if (!s) return;
+  const [first, ...rest] = (s.time || '').split('/').map((x) => x.trim());
+  const [start = '', end = ''] = (first || '').split('~').map((x) => x.trim());
+  const f = await formModal(`교시 시간 수정 · ${s.label}`, [
+    { name: 'label', label: '표시 이름', value: s.label, required: true, placeholder: '예: 2:50' },
+    { name: 'start', label: '시작 시간', value: start, placeholder: '예: 2:50' },
+    { name: 'end', label: '종료 시간', value: end, placeholder: '예: 3:40' },
+    { name: 'extra', label: '추가 시간 (선택)', value: rest.join(' / '), placeholder: '예: 4:50~5:40 (다른 반 시간)' },
+  ], { ok: '적용', extra: `<p class="subtle small">${draftMode ? '이 예비 시간표에만 적용됩니다. 확정할 때 학원 교시 시간으로 바꿀지 고를 수 있습니다.' : '저장하면 학원 교시 시간이 바뀌어 모든 시간표·업무일지 표시에 적용됩니다.'}</p>` });
+  if (!f) return;
+  const time = [f.start && f.end ? `${f.start}~${f.end}` : f.start || f.end, f.extra].filter(Boolean).join(' / ');
+  if (f.label === s.label && time === (s.time || '')) return;
+  changes.push(`교시 ${s.label}(${s.time || ''}) → ${f.label}(${time})`);
+  Object.assign(s, { label: f.label.trim(), time });
+  redrawGrid();
+}
+
+const place = (d, s, t) => `${DAY_NAMES[d]} ${curSlotById(s)?.label || s} ${teacherById(t)?.name || ''}`;
 
 function redrawGrid() {
   root.querySelector('.grid-wrap').innerHTML = gridHtml();
@@ -331,6 +394,7 @@ function redrawGrid() {
 function startEdit() {
   if (!isAdmin() && mode === 'week') { mode = 'teacher'; teacherSel = state.user.teacher_id; }
   work = structuredClone(version());
+  workSlots = structuredClone(baseSlots());
   changes = [];
   editing = true;
   draw();
@@ -338,7 +402,7 @@ function startEdit() {
 
 async function endEdit() {
   if (changes.length && !(await confirmBox('저장하지 않은 변경이 있습니다. 버리고 편집을 끝낼까요?', { ok: '버리기', danger: true }))) return;
-  editing = false; work = null; changes = [];
+  editing = false; work = null; workSlots = null; changes = [];
   window.__dirty = false;
   draw();
 }
@@ -350,7 +414,7 @@ async function editCell(d, slotId, tid) {
   const c = structuredClone(cellOf(work.grid, d, slotId, tid));
   const before = [...c.items];
   const res = await modal({
-    title: `${DAY_NAMES[d]}요일 ${slotById(slotId)?.label} · ${t?.name}`,
+    title: `${DAY_NAMES[d]}요일 ${curSlotById(slotId)?.label} · ${t?.name}`,
     body: `
       <ul class="edit-list" id="ce-list"></ul>
       <form class="add-row" id="ce-add">
@@ -365,6 +429,17 @@ async function editCell(d, slotId, tid) {
       </fieldset>`,
     foot: '<button class="btn" data-close>취소</button><button class="btn btn-primary" id="ce-ok">적용</button>',
     onMount: (el, close) => {
+      if (isAdmin()) {
+        const h = el.querySelector('.modal-head h2');
+        const ts = gridTeachers(work).filter((x) => canEdit(x.id));
+        h.innerHTML = `${esc(DAY_NAMES[d])}요일 ${esc(curSlotById(slotId)?.label || '')} ·
+          <select id="ce-teacher" class="ce-teacher" aria-label="선생님 (바꾸면 그 선생님 칸으로 옮김)">${ts.map((x) =>
+            `<option value="${x.id}" ${x.id === Number(tid) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+        h.querySelector('#ce-teacher').addEventListener('change', (e) => {
+          c.note = el.querySelector('#ce-note').value.trim();
+          close({ moveTo: Number(e.target.value) });
+        });
+      }
       const list = el.querySelector('#ce-list');
       const paint = () => {
         list.innerHTML = c.items.length ? c.items.map((it, i) => `
@@ -409,6 +484,14 @@ async function editCell(d, slotId, tid) {
     },
   });
   if (!res) return;
+  if (res.moveTo) {
+    const to = teacherById(res.moveTo);
+    const ok = await confirmBox(`${place(d, slotId, tid)} 칸의 ${c.items.length}개(학생·메모)를\n${place(d, slotId, res.moveTo)} 칸으로 옮길까요?`
+      + (cellOf(work.grid, d, slotId, res.moveTo).items.length ? `\n(${to?.name || ''} 칸에 이미 있는 학생 뒤에 덧붙입니다)` : ''), { ok: '옮기기' });
+    if (!ok) return editCell(d, slotId, tid);
+    moveCell([d, slotId, tid], [d, slotId, res.moveTo], c);
+    return redrawGrid();
+  }
   setCell(work.grid, d, slotId, tid, c);
   const added = c.items.filter((x) => !before.includes(x)).map(itemLabel);
   const removed = before.filter((x) => !c.items.includes(x)).map(itemLabel);
@@ -476,7 +559,7 @@ async function placeStudent(presetName = '') {
           <ul class="edit-list">${ps.map((p, i) => `<li>${esc(placementText(p))}<button class="icon-btn danger" data-rm="${i}" aria-label="삭제">✕</button></li>`).join('') || '<li class="subtle">배정 없음</li>'}</ul>
           <form class="add-row wrap" id="ps-add">
             <select name="day">${DAYS.map((d) => `<option value="${d}">${DAY_NAMES[d]}</option>`).join('')}</select>
-            <select name="slot">${slots().map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select>
+            <select name="slot">${curSlots().map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select>
             <select name="tid">${gridTeachers(work).map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>
             <button class="btn btn-primary" type="submit">추가</button>
           </form>`;
@@ -514,7 +597,7 @@ async function placeStudent(presetName = '') {
 // 칸 단위 변경분(추가/삭제 학생, 메모) 계산
 function diffGrids(a, b) {
   const out = [];
-  for (const d of DAYS) for (const s of slots()) for (const t of state.teachers) {
+  for (const d of DAYS) for (const s of curSlots()) for (const t of state.teachers) {
     const x = cellOf(a, d, s.id, t.id), y = cellOf(b, d, s.id, t.id);
     const add = y.items.filter((i) => !x.items.includes(i));
     const rm = x.items.filter((i) => !y.items.includes(i));
@@ -526,9 +609,18 @@ function diffGrids(a, b) {
 
 async function saveHere() {
   if (draftMode) {
-    const saved = await guard(() => api.saveDraft({ id: work.id, title: work.title, memo: work.memo, grid: work.grid, changes }), '예비 시간표에 저장했습니다.');
+    const sc = slotsChanged();
+    const saved = await guard(async () => {
+      const r = await api.saveDraft({ id: work.id, title: work.title, memo: work.memo, grid: work.grid, changes });
+      if (sc) {
+        const all = { ...(state.settings.draft_slots || {}), [work.id]: workSlots };
+        await api.saveSettings('draft_slots', all);
+        state.settings.draft_slots = all;
+      }
+      return r;
+    }, '예비 시간표에 저장했습니다.');
     drafts = drafts.map((d) => (d.id === saved.id ? saved : d));
-    editing = false; work = null; changes = []; window.__dirty = false;
+    editing = false; work = null; workSlots = null; changes = []; window.__dirty = false;
     return draw();
   }
   const v = version();
@@ -549,6 +641,7 @@ ${fmtDate(v.effective_from)}부터${nx ? ` ${fmtDate(addDays(nx.effective_from, 
   const diff = diffGrids(v.grid, work.grid);
   await guard(async () => {
     await api.saveVersion({ ...work, changes });
+    if (slotsChanged()) await api.saveSettings('slots', workSlots);
     if (res.later) for (const lv of later) {
       const g = structuredClone(lv.grid);
       for (const c of diff) {
@@ -561,7 +654,7 @@ ${fmtDate(v.effective_from)}부터${nx ? ` ${fmtDate(addDays(nx.effective_from, 
     }
   }, '시간표를 저장했습니다.');
   await reload();
-  editing = false; work = null; changes = []; window.__dirty = false;
+  editing = false; work = null; workSlots = null; changes = []; window.__dirty = false;
   draw();
 }
 
@@ -576,10 +669,14 @@ async function saveNew() {
     return toast('같은 적용일의 버전이 이미 있습니다. 해당 버전을 선택해 편집하세요.', 'err');
   const later = state.versions.filter((x) => x.effective_from > f.effective_from);
   if (later.length && !(await confirmBox(`${f.effective_from} 이후에 적용되는 버전이 ${later.length}개 있습니다. 이 변경은 그 버전들에는 반영되지 않습니다. 계속할까요?`))) return;
-  const saved = await guard(() => api.saveVersion({ effective_from: f.effective_from, title: f.title, memo: work.memo || '', grid: work.grid, changes }), '새 시간표 버전을 저장했습니다.');
+  const saved = await guard(async () => {
+    const r = await api.saveVersion({ effective_from: f.effective_from, title: f.title, memo: work.memo || '', grid: work.grid, changes });
+    if (slotsChanged()) await api.saveSettings('slots', workSlots);
+    return r;
+  }, '새 시간표 버전을 저장했습니다.');
   await reload();
   versionId = saved.id;
-  editing = false; work = null; changes = []; window.__dirty = false;
+  editing = false; work = null; workSlots = null; changes = []; window.__dirty = false;
   draw();
 }
 
@@ -664,7 +761,7 @@ async function printDialog() {
     const { dups, dupKeys } = draftChecks(v.grid);
     dup = { keys: dupKeys, list: dups.map(({ d, s, it, ts: tt }) => ({ d, slot: s.id, tids: tt, text: `${DAY_NAMES[d]} ${s.label} ${itemLabel(it)} (${tt.map((t) => teacherById(t)?.name || t).join('·')})` })) };
   }
-  printTimetable(v, f.mode, f.teacher ? [Number(f.teacher)] : ts.map((t) => t.id), { dup, draft: draftMode });
+  printTimetable(v, f.mode, f.teacher ? [Number(f.teacher)] : ts.map((t) => t.id), { dup, draft: draftMode, slotList: curSlots() });
 }
 
 // ---------- 예비 시간표 (관리자 전용) ----------
@@ -720,6 +817,8 @@ async function confirmDraft() {
   const d = draftRow();
   const base = versionFor(today());
   const diffs = diffGrids(base?.grid || {}, d.grid);
+  const ds0 = draftSlots(d.id);
+  const ds = ds0 && JSON.stringify(ds0) !== JSON.stringify(slots()) ? ds0 : null;
   const res = await modal({
     title: `"${d.title}" 확정`,
     wide: true,
@@ -727,6 +826,8 @@ async function confirmDraft() {
       <div class="field"><label for="cf-date">적용 시작일</label><input type="date" id="cf-date" value="${today()}">
         <small class="hint">이 날짜부터 예비 시간표가 <b>실제 시간표</b>가 되고, 그날부터의 <b>선생님 업무일지가 자동으로</b> 새 시간표대로 배정됩니다. 그 전 날짜의 시간표·업무일지는 그대로입니다.</small></div>
       <div id="cf-warn"></div>
+      ${ds ? `<label class="check"><input type="checkbox" id="cf-slots" checked> 교시 시간도 예비 시간표대로 바꾸기
+        <small class="subtle">(${esc(ds.filter((x, i) => JSON.stringify(x) !== JSON.stringify(slots().find((y) => y.id === x.id))).map((x) => `${x.label} ${x.time}`).join(', '))})</small></label>` : ''}
       <h4 class="sc-h">현재 시간표와 다른 칸 ${diffs.length}개</h4>
       ${diffs.length ? `<pre class="pre small cf-list">${esc(diffs.slice(0, 40).map(diffText).join('\n'))}${diffs.length > 40 ? `\n… 외 ${diffs.length - 40}칸` : ''}</pre>`
         : '<p class="subtle">현재 시간표와 같습니다.</p>'}`,
@@ -747,7 +848,7 @@ async function confirmDraft() {
       el.querySelector('#cf-ok').addEventListener('click', () => {
         const date = el.querySelector('#cf-date').value;
         if (!date) return toast('적용 시작일을 고르세요.', 'err');
-        close({ date });
+        close({ date, slots: !!el.querySelector('#cf-slots')?.checked });
       });
     },
   });
@@ -758,6 +859,7 @@ async function confirmDraft() {
   await guard(async () => {
     if (same) await api.saveVersion({ ...same, grid: d.grid, changes: changesTxt });
     else await api.saveVersion({ effective_from: date, title: `예비 확정: ${d.title}`, memo: d.memo || base?.memo || '', grid: d.grid, changes: changesTxt });
+    if (ds && res.slots) await api.saveSettings('slots', ds);
     const saved = await api.saveDraft({ id: d.id, title: d.title, memo: d.memo, grid: d.grid, confirm: true, confirmed_from: date });
     drafts = drafts.map((x) => (x.id === saved.id ? saved : x));
   }, `확정했습니다. ${date}부터 시간표와 업무일지에 반영됩니다.`);
