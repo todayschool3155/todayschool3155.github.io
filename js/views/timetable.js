@@ -1,13 +1,13 @@
 // 시간표: 보기(요일별/선생님별/주간) + 편집(관리자: 전체 / 선생님: 본인 칸만) + 예비 시간표(관리자 전용 초안 → 확정)
-import { api } from '../api.js?v=202612100132';
+import { api } from '../api.js?v=202612100135';
 import {
   state, reload, isAdmin, slots, slotById, teacherById, studentById, activeStudents, gridTeachers,
   versionFor, nextVersionAfter, cellOf, setCell, itemLabel, isStudentItem, placementsOf, placementText, DAYS,
-} from '../store.js?v=202612100132';
-import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202612100132';
-import { printTimetable } from '../print.js?v=202612100132';
-import { exportTimetableXlsx } from '../excel.js?v=202612100132';
-import { studentLink } from '../studentcard.js?v=202612100132';
+} from '../store.js?v=202612100135';
+import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202612100135';
+import { printTimetable } from '../print.js?v=202612100135';
+import { exportTimetableXlsx } from '../excel.js?v=202612100135';
+import { studentLink } from '../studentcard.js?v=202612100135';
 
 const pref = (k, d) => { try { return localStorage.getItem('tt_' + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem('tt_' + k, v); } catch {} };
@@ -109,7 +109,7 @@ function draw() {
     ${v && !draftMode ? `<p class="subtle no-print">적용 기간: <b>${versionRange(v)}</b>${v.updated_by ? ` · 수정 ${fmtDateTime(v.updated_at)} ${esc(v.updated_by)}` : ''}</p>` : ''}
     ${editing ? `<div class="edit-hint no-print">
         <b>편집 모드</b> — ${isAdmin() ? '칸을 눌러' : '<b>본인 담당 칸</b>(진한 색)을 눌러'} 학생을 추가/삭제하세요.
-        PC에서는 이름을 끌면 <b>그 학생만</b>, <b>Ctrl</b>을 누른 채 끌면 <b>칸 전체 인원</b>이 옮겨집니다 (Alt 누르고 끌면 복사).
+        PC에서는 이름을 끌면 <b>그 학생만</b>, <b>Ctrl</b>을 누른 채 끌면 <b>칸 전체 인원이 복사</b>됩니다 (원래 칸은 그대로).
         ${isAdmin() ? '<button class="btn btn-sm" id="tt-place">학생별 배치</button>' : ''}</div>` : ''}
     ${mode === 'day' ? `<div class="daytabs no-print">${DAYS.map((d) =>
       `<button data-day="${d}" class="${d === day ? 'on' : ''}">${DAY_NAMES[d]}</button>`).join('')}</div>` : ''}
@@ -188,7 +188,7 @@ function cellHtml(d, slotId, t, dayStart = false) {
   const ed = editing && canEdit(t.id);
   const diff = draftMode && cellKey(c) !== cellKey(cellOf(baseGrid(), d, slotId, t.id));
   return `<td class="cell ${ed ? 'editable' : ''} ${editing && !ed ? 'locked' : ''} ${mine ? 'mine' : ''} ${dayStart ? 'day-start' : ''} ${diff ? 'cell-diff' : ''}" style="--tc:${esc(t.color)}"
-      data-cell="${d}|${slotId}|${t.id}" ${ed ? 'tabindex="0"' : ''} ${ed && c.items.length ? 'draggable="true" title="칸을 끌면 전체 인원 이동 (Alt: 복사)"' : ''}>
+      data-cell="${d}|${slotId}|${t.id}" ${ed ? 'tabindex="0"' : ''} ${ed && c.items.length ? 'draggable="true" title="칸을 끌면 전체 인원 이동 (Ctrl: 복사)"' : ''}>
     ${c.note ? `<div class="cell-note">${esc(c.note)}</div>` : ''}
     <div class="chips">${c.items.map((it, i) => chip(it, ctx(i))).join('')}</div>
     ${ed ? `<span class="cell-count">${c.items.length || '+'}</span>` : ''}
@@ -297,6 +297,7 @@ function bind() {
     if (!c) {
       const cell = e.target.closest?.('td[data-cell][draggable="true"]');
       if (!cell) return;
+      dragCtrl = e.ctrlKey;
       e.dataTransfer.setData('text/plain', 'cell|' + cell.dataset.cell);
       e.dataTransfer.effectAllowed = 'copyMove';
       cell.classList.add('dragging');
@@ -312,7 +313,7 @@ function bind() {
     const td = e.target.closest('td[data-cell]');
     if (!td || !canEdit(td.dataset.cell.split('|')[2])) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move';
+    e.dataTransfer.dropEffect = e.ctrlKey || e.altKey ? 'copy' : 'move';
     $$('.drop-over', wrap).forEach((x) => x !== td && x.classList.remove('drop-over'));
     td.classList.add('drop-over');
   });
@@ -323,10 +324,11 @@ function bind() {
     e.preventDefault();
     td.classList.remove('drop-over');
     const payload = e.dataTransfer.getData('text/plain');
-    if (payload.startsWith('cell|')) return dropCell(payload.slice(5).split('|'), td.dataset.cell.split('|'), e.altKey);
+    const ctrl = e.ctrlKey || dragCtrl;
+    if (payload.startsWith('cell|')) return dropCell(payload.slice(5).split('|'), td.dataset.cell.split('|'), ctrl || e.altKey);
     const [d0, s0, t0, i0] = payload.split('|');
-    // Ctrl 누르고 이름을 끌면 그 칸 전체 인원 이동 (이름만 끌면 한 명만)
-    if (e.ctrlKey || dragCtrl) return dropCell([d0, s0, t0], td.dataset.cell.split('|'), e.altKey);
+    // Ctrl 누르고 끌면 그 칸 전체 인원을 복사 (원래 칸은 그대로) / 이름만 끌면 한 명만 이동
+    if (ctrl) return dropCell([d0, s0, t0], td.dataset.cell.split('|'), true);
     const [d1, s1, t1] = td.dataset.cell.split('|');
     if (d0 === d1 && s0 === s1 && t0 === t1) return;
     if (!canEdit(t0) || !canEdit(t1)) return toast('본인 담당 칸만 수정할 수 있습니다.', 'warn');
@@ -350,7 +352,7 @@ async function dropCell([d0, s0, t0], [d1, s1, t1], copy) {
   const src = cellOf(work.grid, d0, s0, t0);
   if (!src.items.length) return;
   const to = cellOf(work.grid, d1, s1, t1);
-  const ok = await confirmBox(`${place(d0, s0, t0)} 칸의 ${src.items.length}개(학생·메모)를\n${place(d1, s1, t1)} 칸으로 ${copy ? '복사' : '옮길'}까요?`
+  const ok = await confirmBox(`${place(d0, s0, t0)} 칸의 ${src.items.length}개(학생·메모)를\n${place(d1, s1, t1)} 칸으로 ${copy ? '복사할' : '옮길'}까요?${copy ? '\n(원래 칸은 그대로 남습니다)' : ''}`
     + (to.items.length ? `\n(그 칸에 이미 ${to.items.length}개가 있어 뒤에 덧붙입니다)` : ''), { ok: copy ? '복사' : '옮기기' });
   if (!ok) return;
   moveCell([d0, s0, t0], [d1, s1, t1], src, copy);
