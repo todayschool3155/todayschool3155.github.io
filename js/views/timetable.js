@@ -1,13 +1,13 @@
 // 시간표: 보기(요일별/선생님별/주간) + 편집(관리자: 전체 / 선생님: 본인 칸만) + 예비 시간표(관리자 전용 초안 → 확정)
-import { api } from '../api.js?v=202612092037';
+import { api } from '../api.js?v=202612092237';
 import {
   state, reload, isAdmin, slots, slotById, teacherById, studentById, activeStudents, gridTeachers,
   versionFor, nextVersionAfter, cellOf, setCell, itemLabel, isStudentItem, placementsOf, placementText, DAYS,
-} from '../store.js?v=202612092037';
-import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202612092037';
-import { printTimetable } from '../print.js?v=202612092037';
-import { exportTimetableXlsx } from '../excel.js?v=202612092037';
-import { studentLink } from '../studentcard.js?v=202612092037';
+} from '../store.js?v=202612092237';
+import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202612092237';
+import { printTimetable } from '../print.js?v=202612092237';
+import { exportTimetableXlsx } from '../excel.js?v=202612092237';
+import { studentLink } from '../studentcard.js?v=202612092237';
 
 const pref = (k, d) => { try { return localStorage.getItem('tt_' + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem('tt_' + k, v); } catch {} };
@@ -386,6 +386,13 @@ async function editSlot(id) {
 const place = (d, s, t) => `${DAY_NAMES[d]} ${curSlotById(s)?.label || s} ${teacherById(t)?.name || ''}`;
 
 function redrawGrid() {
+  // 편집할 때마다 겹침(중복) 다시 계산 — 과목과 상관없이 같은 요일·교시에 두 칸 이상이면 표시
+  if (draftMode && version()) {
+    const chk = draftChecks(grid());
+    dupSet = chk.dupKeys;
+    const box = root.querySelector('.draft-check');
+    if (box) box.outerHTML = draftCheckHtml(chk);
+  }
   root.querySelector('.grid-wrap').innerHTML = gridHtml();
   setDirty();
   showFound();
