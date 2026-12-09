@@ -1,13 +1,13 @@
 // 시간표: 보기(요일별/선생님별/주간) + 편집(관리자: 전체 / 선생님: 본인 칸만) + 예비 시간표(관리자 전용 초안 → 확정)
-import { api } from '../api.js?v=202612092237';
+import { api } from '../api.js?v=202612100128';
 import {
   state, reload, isAdmin, slots, slotById, teacherById, studentById, activeStudents, gridTeachers,
   versionFor, nextVersionAfter, cellOf, setCell, itemLabel, isStudentItem, placementsOf, placementText, DAYS,
-} from '../store.js?v=202612092237';
-import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202612092237';
-import { printTimetable } from '../print.js?v=202612092237';
-import { exportTimetableXlsx } from '../excel.js?v=202612092237';
-import { studentLink } from '../studentcard.js?v=202612092237';
+} from '../store.js?v=202612100128';
+import { esc, $, $$, today, weekday, DAY_NAMES, fmtDate, fmtDateTime, toast, guard, modal, formModal, confirmBox, addDays } from '../util.js?v=202612100128';
+import { printTimetable } from '../print.js?v=202612100128';
+import { exportTimetableXlsx } from '../excel.js?v=202612100128';
+import { studentLink } from '../studentcard.js?v=202612100128';
 
 const pref = (k, d) => { try { return localStorage.getItem('tt_' + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem('tt_' + k, v); } catch {} };
@@ -423,6 +423,8 @@ async function editCell(d, slotId, tid) {
   const res = await modal({
     title: `${DAY_NAMES[d]}요일 ${curSlotById(slotId)?.label} · ${t?.name}`,
     body: `
+      <div class="ce-top"><span class="subtle small" id="ce-count"></span>
+        <button type="button" class="btn btn-sm btn-danger" id="ce-clear">전체 삭제</button></div>
       <ul class="edit-list" id="ce-list"></ul>
       <form class="add-row" id="ce-add">
         <input id="ce-name" list="dl-ce" placeholder="학생 이름 또는 메모(예: 관리보충)" autocomplete="off">
@@ -457,7 +459,15 @@ async function editCell(d, slotId, tid) {
               <button class="icon-btn" data-down="${i}" aria-label="아래로" ${i === c.items.length - 1 ? 'disabled' : ''}>↓</button>
               <button class="icon-btn danger" data-del="${i}" aria-label="삭제">✕</button>
             </span></li>`).join('') : '<li class="subtle">비어 있음</li>';
+        el.querySelector('#ce-count').textContent = `${c.items.length}개`;
+        el.querySelector('#ce-clear').disabled = !c.items.length;
       };
+      // 전체 삭제: 목록만 비움 — [적용]을 눌러야 시간표에 반영, [취소]하면 그대로
+      el.querySelector('#ce-clear').addEventListener('click', () => {
+        c.items = [];
+        paint();
+        toast('목록을 비웠습니다. [적용]을 눌러야 반영됩니다.');
+      });
       paint();
       list.addEventListener('click', (e) => {
         const b = e.target.closest('button');

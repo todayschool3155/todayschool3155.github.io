@@ -561,6 +561,7 @@ body.printing #print-root { display: block; position: fixed; left: -10000px; top
 .draft-check.ok { color: var(--ok); }
 .draft-check .chk-list { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; max-height: 140px; overflow: auto; }
 .draft-check .chk-item { padding: 1px 8px; border-radius: 10px; background: var(--bg, #f5f5f5); white-space: nowrap; }
+.ce-top { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px; }
 .tt .slot-th.slot-edit { cursor: pointer; }
 .tt .slot-th.slot-edit:hover { background: var(--warn-soft); }
 .tt .slot-th .slot-pen { display: block; margin-top: 2px; font-size: 10px; font-weight: 400; color: var(--logo-orange, #e67e22); white-space: nowrap; }
