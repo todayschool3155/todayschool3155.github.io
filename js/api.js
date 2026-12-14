@@ -1,5 +1,5 @@
-// 서버 통신 계층: Supabase(RPC) 또는 데모(localStorage) 백엔드
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=202612100135';
+﻿// 서버 통신 계층: Supabase(RPC) 또는 데모(localStorage) 백엔드
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=202612142131';
 
 // 이 PC(localhost)에서 주소 뒤에 ?demo 를 붙이면 실제 서버 대신 데모 데이터로 시험 (실제 사이트에서는 무시)
 const LOCAL_DEMO = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has('demo');
@@ -18,7 +18,7 @@ const ERRORS = {
   DUPLICATE_LOGIN: '이미 사용 중인 아이디입니다.',
   CANNOT_DEMOTE_SELF: '본인 관리자 계정은 비활성화/권한변경할 수 없습니다.',
   ONLY_OWN_CELLS: '선생님은 본인 담당 칸만 수정할 수 있습니다.',
-  TITLE_REQUIRED: '공지 제목을 입력하세요.',
+  TITLE_REQUIRED: '제목(내용)을 입력하세요.',
   BAD_DATES: '종료일이 시작일보다 빠릅니다.',
   HAS_RECORDS: '수업·일지·성적 기록이 있는 학생은 삭제할 수 없습니다. 퇴원 상태로 보관됩니다.',
   CANNOT_DELETE_SELF: '지금 로그인한 본인 계정은 삭제할 수 없습니다.',
@@ -77,7 +77,7 @@ async function sha(s) {
 async function loadDb() {
   if (db) return db;
   try { db = JSON.parse(localStorage.getItem(DB_KEY) || 'null'); } catch { db = null; }
-  if (db) { db.tests ||= []; db.seq.test ||= 1; db.notices ||= []; db.seq.notice ||= 1; db.drafts ||= []; db.seq.draft ||= 1; return db; }
+  if (db) { db.tests ||= []; db.seq.test ||= 1; db.notices ||= []; db.seq.notice ||= 1; db.drafts ||= []; db.seq.draft ||= 1; db.todos ||= []; db.seq.todo ||= 1; return db; }
   let seed = { teachers: [], students: [], slots: [], versions: [] };
   try {
     const r = await fetch('data/seed.json', { cache: 'no-store' });
@@ -86,7 +86,7 @@ async function loadDb() {
   const pw = await sha('today1234');
   const now = new Date().toISOString();
   db = {
-    seq: { teacher: 100, student: 1000, version: 100, user: 100, audit: 1, test: 1, notice: 1, draft: 1 },
+    seq: { teacher: 100, student: 1000, version: 100, user: 100, audit: 1, test: 1, notice: 1, draft: 1, todo: 1 },
     settings: {
       academy: { name: '오늘학원' },
       slots: seed.slots.length ? seed.slots : [
@@ -107,6 +107,7 @@ async function loadDb() {
     tests: [],
     notices: [],
     drafts: [],
+    todos: [],
     audit: [],
   };
   save();
@@ -322,7 +323,33 @@ const local = {
       const u = auth(true);
       audit(u.login_id, 'export');
       return { exported_at: new Date().toISOString(), settings: db.settings, teachers: db.teachers, students: db.students,
-        versions: db.versions, worklogs: Object.values(db.worklogs), tests: db.tests, notices: db.notices, drafts: db.drafts };
+        versions: db.versions, worklogs: Object.values(db.worklogs), tests: db.tests, notices: db.notices, drafts: db.drafts, todos: db.todos };
+    },
+    api_get_todos({ p_owner = null } = {}) {
+      const u = auth();
+      const rank = (t) => [t.done ? 1 : 0, t.due_date || '9999-12-31', -t.id];
+      return db.todos.filter((t) => (u.role === 'admin' ? !p_owner || t.owner === p_owner : t.owner === u.login_id))
+        .sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1].localeCompare(y[1]) || x[2] - y[2]; });
+    },
+    api_save_todo({ p }) {
+      const u = auth();
+      if (!(p.title || '').trim()) throw new ApiError('TITLE_REQUIRED');
+      const now = new Date().toISOString();
+      const done = !!p.done;
+      const row = { title: p.title.trim(), memo: p.memo || '', due_date: p.due_date || null, important: !!p.important, done };
+      if (p.id == null) {
+        const owner = u.role === 'admin' ? p.owner || u.login_id : u.login_id;
+        return upsert(db.todos, { ...row, owner, done_at: done ? now : null, created_by: u.login_id, created_at: now, updated_at: now }, 'todo');
+      }
+      const cur = db.todos.find((t) => t.id === p.id && (u.role === 'admin' || t.owner === u.login_id));
+      if (!cur) throw new ApiError('NOT_FOUND');
+      return upsert(db.todos, { id: p.id, ...row, done_at: done ? cur.done_at || now : null, updated_at: now }, 'todo');
+    },
+    api_delete_todo({ p_id }) {
+      const u = auth();
+      const i = db.todos.findIndex((t) => t.id === p_id && (u.role === 'admin' || t.owner === u.login_id));
+      if (i < 0) throw new ApiError('NOT_FOUND');
+      db.todos.splice(i, 1);
     },
     api_get_drafts() {
       auth(true);
@@ -439,6 +466,9 @@ export const api = {
   getTests: (from, to) => c('api_get_tests', { p_from: from, p_to: to }),
   getNotices: () => c('api_get_notices'),
   getDrafts: () => c('api_get_drafts'),
+  getTodos: (owner = null) => c('api_get_todos', { p_owner: owner }),
+  saveTodo: (p) => c('api_save_todo', { p }),
+  deleteTodo: (id) => c('api_delete_todo', { p_id: id }),
   saveDraft: (p) => c('api_save_draft', { p }),
   deleteDraft: (id) => c('api_delete_draft', { p_id: id }),
   saveNotice: (p) => c('api_save_notice', { p }),

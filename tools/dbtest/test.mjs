@@ -185,6 +185,29 @@ ok('no token → history blocked', (await call('api_student_history', { p_token:
   ok('admin deletes draft', !(await call('api_delete_draft', { p_token: at, p_id: did }))?.EXC && (await call('api_get_drafts', { p_token: at })).length === 0);
 }
 
+// 할 일 (선생님별 개인 목록)
+{
+  const ts = (await call('api_login', { p_login: 'su', p_password: 'today1234' })).token;
+  const tn = (await call('api_login', { p_login: 'annie', p_password: 'today1234' })).token;
+  r = await call('api_save_todo', { p_token: ts, p: { title: '하루글쓰기 채점', due_date: '2026-12-20', important: true, owner: 'annie' } });
+  ok('teacher creates own todo (owner forced)', r.id > 0 && r.owner === 'su' && r.important === true, r.EXC || '');
+  const t1 = r.id;
+  ok('empty title rejected', (await call('api_save_todo', { p_token: ts, p: { title: ' ' } })).EXC === 'TITLE_REQUIRED');
+  r = await call('api_save_todo', { p_token: at, p: { title: '상담 일지 정리', owner: 'annie' } });
+  ok('admin assigns todo to teacher', r.owner === 'annie' && r.created_by === 'admin');
+  const t2 = r.id;
+  ok('teacher sees only own', (await call('api_get_todos', { p_token: ts })).length === 1 && (await call('api_get_todos', { p_token: tn }))[0].id === t2);
+  ok('admin sees all / by owner', (await call('api_get_todos', { p_token: at })).length === 2 && (await call('api_get_todos', { p_token: at, p_owner: 'su' })).length === 1);
+  ok('other teacher cannot edit', (await call('api_save_todo', { p_token: tn, p: { id: t1, title: 'x' } })).EXC === 'NOT_FOUND');
+  ok('other teacher cannot delete', (await call('api_delete_todo', { p_token: tn, p_id: t1 })).EXC === 'NOT_FOUND');
+  r = await call('api_save_todo', { p_token: ts, p: { id: t1, title: '하루글쓰기 채점', done: true } });
+  ok('done sets done_at', r.done === true && !!r.done_at && r.due_date === null);
+  r = await call('api_save_todo', { p_token: ts, p: { id: t1, title: '하루글쓰기 채점', done: false } });
+  ok('undone clears done_at', r.done === false && r.done_at === null);
+  ok('export includes todos', (await call('api_export', { p_token: at })).todos.length === 2);
+  ok('owner deletes', !(await call('api_delete_todo', { p_token: ts, p_id: t1 }))?.EXC && (await call('api_get_todos', { p_token: ts })).length === 0);
+}
+
 // 기타
 ok('audit', (await call('api_get_audit', { p_token: at, p_from: '2026-01-01', p_to: '2030-12-31', p_limit: 100 })).length > 10);
 ok('export', (await call('api_export', { p_token: at })).students.length === 71);

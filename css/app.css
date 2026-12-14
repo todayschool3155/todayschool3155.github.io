@@ -574,3 +574,33 @@ body.printing #print-root { display: block; position: fixed; left: -10000px; top
 sup.dup-mark { font-size: 0.95em; line-height: 0; vertical-align: 0.25em; }
 .chip.chip-dup { color: #d35400; font-weight: 700; overflow: visible; position: relative; z-index: 2; }
 .cf-list { max-height: 40vh; overflow: auto; background: var(--surface-2); padding: 8px 10px; border-radius: 8px; }
+
+/* ---------- 할 일 ---------- */
+.page-title { font-size: 20px; margin: 0; }
+.todo-add { display: grid; gap: 8px; padding: 12px; margin-bottom: 12px; }
+.todo-add #td-title { width: 100%; font-size: 16px; padding: 10px 12px; }
+.todo-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.todo-add-row .btn-primary { margin-left: auto; }
+.todo-quick { display: inline-flex; gap: 4px; }
+.todo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.todo { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; background: var(--card, #fff); border: 1px solid var(--line, #e7e2d6); border-radius: 10px; }
+.todo.is-important { border-left: 4px solid var(--danger, #c0392b); }
+.todo.is-done { opacity: 0.6; }
+.todo.is-done .todo-title { text-decoration: line-through; }
+.todo-check { position: relative; flex: none; width: 24px; height: 24px; margin-top: 1px; cursor: pointer; }
+.todo-check input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.todo-check span { display: block; width: 24px; height: 24px; border: 2px solid var(--logo-green, #3a8a63); border-radius: 6px; background: #fff; }
+.todo-check input:checked + span { background: var(--logo-green, #3a8a63); }
+.todo-check input:checked + span::after { content: '✓'; display: block; color: #fff; font-weight: 700; text-align: center; line-height: 20px; }
+.todo-check input:focus-visible + span { outline: 2px solid var(--logo-orange, #e67e22); outline-offset: 2px; }
+.todo-body { flex: 1; min-width: 0; display: grid; gap: 3px; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.todo-title { font-weight: 600; word-break: break-all; }
+.todo-memo { font-size: 13px; color: var(--muted, #666); max-height: 4.2em; overflow: hidden; }
+.todo-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.todo-due { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--bg, #f3f0e8); white-space: nowrap; }
+.todo-due.due-soon { background: #fff1d6; color: #b9770e; font-weight: 700; }
+.todo-due.due-over, .due-over { background: #fde8e8; color: #c0392b; font-weight: 700; }
+b.due-over { background: none; }
+.todo-star { color: var(--danger, #c0392b); }
+.todo-mini { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.todo-mini li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

@@ -1,15 +1,16 @@
-import { api, DEMO, getToken } from './api.js?v=202612100135';
-import { state, reload, isAdmin, academyName, alerts, refreshAlerts, notices, refreshNotices, noticeState, noticeRead } from './store.js?v=202612100135';
-import { esc, $, toast, guard, formModal, confirmBox } from './util.js?v=202612100135';
-import * as home from './views/home.js?v=202612100135';
-import * as timetable from './views/timetable.js?v=202612100135';
-import * as worklog from './views/worklog.js?v=202612100135';
-import * as students from './views/students.js?v=202612100135';
-import * as admin from './views/admin.js?v=202612100135';
-import * as audit from './views/audit.js?v=202612100135';
-import * as tests from './views/tests.js?v=202612100135';
-import * as stats from './views/stats.js?v=202612100135';
-import * as noticesView from './views/notices.js?v=202612100135';
+import { api, DEMO, getToken } from './api.js?v=202612142131';
+import { state, reload, isAdmin, academyName, alerts, refreshAlerts, notices, refreshNotices, noticeState, noticeRead } from './store.js?v=202612142131';
+import { esc, $, toast, guard, formModal, confirmBox } from './util.js?v=202612142131';
+import * as home from './views/home.js?v=202612142131';
+import * as timetable from './views/timetable.js?v=202612142131';
+import * as worklog from './views/worklog.js?v=202612142131';
+import * as students from './views/students.js?v=202612142131';
+import * as admin from './views/admin.js?v=202612142131';
+import * as audit from './views/audit.js?v=202612142131';
+import * as tests from './views/tests.js?v=202612142131';
+import * as stats from './views/stats.js?v=202612142131';
+import * as noticesView from './views/notices.js?v=202612142131';
+import * as todos from './views/todos.js?v=202612142131';
 import './studentcard.js';
 
 // bottom: 휴대폰 하단 메뉴에 표시 (나머지는 우측 상단 메뉴)
@@ -19,6 +20,7 @@ const ROUTES = {
   timetable: { label: '시간표', icon: '▦', view: timetable, bottom: true },
   worklog: { label: '업무일지', icon: '✎\uFE0E', view: worklog, bottom: true },
   notices: { label: '공지', icon: '✉\uFE0E', view: noticesView, bottom: true },
+  todos: { label: '할 일', icon: '☑︎', view: todos, bottom: true },
   tests: { label: '성적', icon: '✓\uFE0E', view: tests, bottom: true },
   students: { label: '학생', icon: '☺\uFE0E', view: students, admin: true, bottom: true },
   stats: { label: '통계', icon: '▤', view: stats, admin: true },

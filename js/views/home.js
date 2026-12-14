@@ -1,13 +1,14 @@
 // 홈 대시보드: 오늘 수업 · 일지 미작성 알림 · 숙제 현황 · 이번 달 출결 · 주의 학생 · 최근 테스트 · 최근 변경
-import { api } from '../api.js?v=202612100135';
+import { api } from '../api.js?v=202612142131';
 import {
   state, isAdmin, academyName, teacherById, studentById, slots, worklogRows, isStudentItem, holidayOf, holidays,
   isClassDay, alertRange, trackingStart, missingLogs, homeworkStatus, refreshNotices, sortNotices, noticeState, isMyNotice, noticeApplies, alerts, attendanceStats, attendanceRate, pct, versionFor,
-} from '../store.js?v=202612100135';
-import { esc, today, addDays, fmtDate, fmtDateTime, fmtTime, guard, DAY_NAMES, weekday } from '../util.js?v=202612100135';
-import { studentLink } from '../studentcard.js?v=202612100135';
-import { noticeCard, ensureUsers } from './notices.js?v=202612100135';
-import { num } from '../chart.js?v=202612100135';
+} from '../store.js?v=202612142131';
+import { esc, today, addDays, fmtDate, fmtDateTime, fmtTime, guard, DAY_NAMES, weekday } from '../util.js?v=202612142131';
+import { studentLink } from '../studentcard.js?v=202612142131';
+import { noticeCard, ensureUsers } from './notices.js?v=202612142131';
+import { dueBadge, sortTodos } from './todos.js?v=202612142131';
+import { num } from '../chart.js?v=202612142131';
 
 export async function render(el) {
   el.innerHTML = '<div class="loading">불러오는 중…</div>';
@@ -22,7 +23,8 @@ export async function render(el) {
     admin ? api.getAudit(addDays(today(), -7), today(), 300).catch(() => []) : [],
   ]);
 
-  const [nlist] = await Promise.all([refreshNotices().catch(() => []), ensureUsers()]);
+  const [nlist, myTodos] = await Promise.all([refreshNotices().catch(() => []),
+    api.getTodos(admin ? state.user.login_id : null).catch(() => null), ensureUsers()]);
   const { from: af, to: at } = alertRange(logs);
   const missing = missingLogs(logs, af, at, tids);
   alerts.missing = missing; alerts.checkedAt = Date.now();
@@ -132,6 +134,17 @@ export async function render(el) {
     })()}
     <div class="home-grid">
       ${mySchedule}
+      ${myTodos ? (() => {
+        const open = sortTodos(myTodos.filter((x) => !x.done));
+        const over = open.filter((x) => x.due_date && x.due_date < t0).length;
+        return `<section class="card">
+          <div class="card-head"><h2>☑ 내 할 일 ${open.length ? `<small class="subtle">${open.length}건${over ? ` · <b class="due-over">기한 지남 ${over}</b>` : ''}</small>` : ''}</h2>
+            <a class="btn btn-sm" href="#/todos">${open.length ? '전체 보기' : '추가하기'}</a></div>
+          ${open.length ? `<ul class="todo-mini">${open.slice(0, 5).map((x) => `<li>${x.important ? '<b class="todo-star">★</b> ' : ''}${esc(x.title)} ${dueBadge(x)}</li>`).join('')}</ul>
+            ${open.length > 5 ? `<p class="small"><a href="#/todos">${open.length - 5}건 더 보기</a></p>` : ''}`
+            : '<p class="subtle">해야 할 일이 없습니다.</p>'}
+        </section>`;
+      })() : ''}
       <section class="card">
         <div class="card-head"><h2>밀린 업무일지</h2>${af <= at ? `<span class="subtle small">${af.slice(5).replace('-', '/')} ~ ${at.slice(5).replace('-', '/')}</span>` : ''}</div>
         ${missHtml}
